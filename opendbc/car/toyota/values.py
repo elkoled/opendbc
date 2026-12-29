@@ -527,8 +527,8 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
     if valid_expected_ecus.issubset(valid_found_ecus):
       candidates.add(candidate)
 
-  # Match 2024-2027 4th-gen Tacoma (N400, WMI 3TM/3TY, series N, MY R/S/T/V) before FW versions are collected
-  if not candidates and is_valid_vin(vin) and TACOMA_TSS3_VIN_RE.match(vin) and _valid_vin_check_digit(vin):
+  # Match 2024-2027 4th-gen Tacoma (N400, WMI 3TM/3TY, series N, MY R/S/T/V) once Toyota FW is present
+  if not candidates and live_fw_versions and is_valid_vin(vin) and TACOMA_TSS3_VIN_RE.match(vin) and _valid_vin_check_digit(vin):
     candidates.add(CAR.TOYOTA_TACOMA_TSS3)
 
   return {str(c) for c in (candidates - FUZZY_EXCLUDED_PLATFORMS)}

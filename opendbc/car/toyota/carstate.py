@@ -122,7 +122,8 @@ class CarState(CarStateBase):
         self.tss3_gear_stale_frames = 0
       else:
         self.tss3_gear_stale_frames += 1
-        if self.tss3_gear_stale_frames * DT_CTRL > 1.0:
+        # ICE 0x3BF runs at 1 Hz so allow 3 s before failing closed to unknown
+        if self.tss3_gear_stale_frames * DT_CTRL > 3.0:
           self.tss3_last_gear = None
       gear_raw = self.tss3_last_gear
     else:

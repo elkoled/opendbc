@@ -835,8 +835,8 @@ class TestToyotaTacomaTSS3(unittest.TestCase):
     ):
       with self.subTest(vin=vin):
         self.assertEqual(match_fw_to_car_fuzzy(live_fw, vin, FW_VERSIONS), {str(CAR.TOYOTA_TACOMA_TSS3)})
-        # Also match 2027 P6-only cars whose 29-bit logging-only ECUs are filtered before fuzzy match
-        self.assertEqual(match_fw_to_car_fuzzy({}, vin, FW_VERSIONS), {str(CAR.TOYOTA_TACOMA_TSS3)})
+        # Empty Toyota FW dict must not match so get_fw_versions_ordered never short-circuits before querying Toyota
+        self.assertEqual(match_fw_to_car_fuzzy({}, vin, FW_VERSIONS), set())
 
     for non_match in (
       "3TMCZ5AN9PM000001",  # 2023 N300 hydraulic steering
@@ -858,6 +858,7 @@ class TestToyotaTacomaTSS3(unittest.TestCase):
     booster_fw = [structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.electricBrakeBooster, address=0x730)]
     gas_cp = CarInterface.get_params(CAR.TOYOTA_TACOMA_TSS3, gas_fp, booster_fw, alpha_long=True, is_release=False, docs=False)
     self.assertFalse(gas_cp.flags & ToyotaFlags.HYBRID)
+    self.assertTrue(gas_cp.radarUnavailable)
     self.assertFalse(gas_cp.alphaLongitudinalAvailable)
     self.assertFalse(gas_cp.openpilotLongitudinalControl)
     self.assertTrue(gas_cp.safetyConfigs[0].safetyParam & ToyotaSafetyFlags.STOCK_LONGITUDINAL)
@@ -873,9 +874,16 @@ class TestToyotaTacomaTSS3(unittest.TestCase):
     self.assertTrue(state.canValid)
     self.assertEqual(state.gearShifter, structs.CarState.GearShifter.drive)
 
-    # Dropping 0x3BF mid-drive must time out Drive to unknown instead of latching stale Drive
+    # Normal 1 Hz 0x3BF gap (1.5 s) keeps Drive valid, dropping past 3.0 s fails closed to unknown
     gas_no_gear_msgs = {addr: data for addr, data in gas_msgs.items() if addr != 0x3BF}
-    for _ in range(105):
+    for _ in range(150):
+      packets = [CanData(addr, data, tss3_bus(addr)) for addr, data in gas_no_gear_msgs.items()]
+      state = gas_ci.update([(t, packets)])
+      t += 10 * MS
+    self.assertTrue(state.canValid)
+    self.assertEqual(state.gearShifter, structs.CarState.GearShifter.drive)
+
+    for _ in range(160):
       packets = [CanData(addr, data, tss3_bus(addr)) for addr, data in gas_no_gear_msgs.items()]
       state = gas_ci.update([(t, packets)])
       t += 10 * MS
@@ -892,12 +900,14 @@ class TestToyotaTacomaTSS3(unittest.TestCase):
     self.assertTrue(state.canValid)
     self.assertEqual(state.gearShifter, structs.CarState.GearShifter.unknown)
 
-    # Hybrid detected via 0x127
+    # Hybrid detected via 0x127, and bus-1 radar tracks enable radar interface when present
     hv_fp = {
       TSS3_CHASSIS_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_CHASSIS_BUS},
+      1: {0x180: 64, 0x185: 64},
       TSS3_SOURCE_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_SOURCE_BUS},
     }
     hv_cp = CarInterface.get_params(CAR.TOYOTA_TACOMA_TSS3, hv_fp, [], alpha_long=True, is_release=False, docs=False)
     self.assertTrue(hv_cp.flags & ToyotaFlags.HYBRID)
+    self.assertFalse(hv_cp.radarUnavailable)
     self.assertFalse(hv_cp.openpilotLongitudinalControl)
     self.assertTrue(hv_cp.flags & ToyotaFlags.HAS_BSM)

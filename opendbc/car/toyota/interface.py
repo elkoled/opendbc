@@ -107,7 +107,9 @@ class CarInterface(CarInterfaceBase):
     if 0x3F6 in fingerprint.get(TSS3_SOURCE_BUS, {}) and ret.flags & ToyotaFlags.TSS3:
       ret.flags |= ToyotaFlags.HAS_BSM.value
 
-    ret.radarUnavailable = Bus.radar not in DBC[candidate]
+    ret.radarUnavailable = (Bus.radar not in DBC[candidate]) or (
+      candidate == CAR.TOYOTA_TACOMA_TSS3 and not any(addr in fingerprint.get(1, {}) for addr in range(0x180, 0x186))
+    )
 
     # since we don't yet parse radar on TSS2 radar-based ACC cars, gate longitudinal behind alpha toggle
     if ret.flags & ToyotaFlags.RADAR_ACC:
