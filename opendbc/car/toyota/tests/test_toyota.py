@@ -828,10 +828,10 @@ class TestToyotaTacomaTSS3(unittest.TestCase):
     from opendbc.car.toyota.values import match_fw_to_car_fuzzy
     live_fw = {(0x7a1, None): {b'\x028965F0401000\x00\x00\x00\x00'}}
     for vin in (
-      "3TYLB5JN0RT000001",  # 2024 gas 8AT Guanajuato
-      "3TMLB5JN0SM000002",  # 2025 gas 8AT Baja
-      "3TYLC5LN0TT000003",  # 2026 hybrid Guanajuato
-      "3TYKE5JN0VT000004",  # 2027 6MT Guanajuato
+      "3TYLB5JN4RT000001",  # 2024 gas 8AT Guanajuato
+      "3TMLB5JN4SM000002",  # 2025 gas 8AT Baja
+      "3TYLC5LN6TT000003",  # 2026 hybrid Guanajuato
+      "3TYKE5JN3VT000004",  # 2027 6MT Guanajuato
     ):
       with self.subTest(vin=vin):
         self.assertEqual(match_fw_to_car_fuzzy(live_fw, vin, FW_VERSIONS), {str(CAR.TOYOTA_TACOMA_TSS3)})
@@ -839,10 +839,11 @@ class TestToyotaTacomaTSS3(unittest.TestCase):
         self.assertEqual(match_fw_to_car_fuzzy({}, vin, FW_VERSIONS), {str(CAR.TOYOTA_TACOMA_TSS3)})
 
     for non_match in (
-      "3TMCZ5AN0PM000001",  # 2023 N300 hydraulic steering
+      "3TMCZ5AN9PM000001",  # 2023 N300 hydraulic steering
       "4T1DBADK0TU000001",  # 2026 Camry
-      "3TYLB5JN0R",         # truncated VIN
-      "3TYLB5JN0RT00000I",  # invalid VIN char I
+      "3TYLB5JN0RT000001",  # bad ISO 3779 check digit
+      "3TYLB5JN4R",         # truncated VIN
+      "3TYLB5JN4RT00000I",  # invalid VIN char I
       "",
     ):
       with self.subTest(non_match=non_match):

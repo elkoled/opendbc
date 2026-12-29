@@ -525,13 +525,25 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
       candidates.add(candidate)
 
   # Match 2024-2027 4th-gen Tacoma (N400, WMI 3TM/3TY, series N, MY R/S/T/V) before FW versions are collected
-  if not candidates and is_valid_vin(vin) and TACOMA_TSS3_VIN_RE.match(vin):
+  if not candidates and is_valid_vin(vin) and TACOMA_TSS3_VIN_RE.match(vin) and _valid_vin_check_digit(vin):
     candidates.add(CAR.TOYOTA_TACOMA_TSS3)
 
   return {str(c) for c in (candidates - FUZZY_EXCLUDED_PLATFORMS)}
 
 
 TACOMA_TSS3_VIN_RE = re.compile(r"^3T[MY][A-HJ-NPR-Z0-9]{4}N[0-9X][RSTV][A-HJ-NPR-Z0-9]{7}$")
+_VIN_TRANSLIT = {
+  **{str(i): i for i in range(10)},
+  **dict(zip("ABCDEFGHJKLMNPRSTUVWXYZ", [1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 7, 9, 2, 3, 4, 5, 6, 7, 8, 9], strict=True)),
+}
+_VIN_WEIGHTS = (8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2)
+
+
+def _valid_vin_check_digit(vin: str) -> bool:
+  if len(vin) != 17 or any(c not in _VIN_TRANSLIT for c in vin):
+    return False
+  rem = sum(_VIN_TRANSLIT[c] * w for c, w in zip(vin, _VIN_WEIGHTS, strict=True)) % 11
+  return vin[8] == ("X" if rem == 10 else str(rem))
 
 
 # Regex patterns for parsing more general platform-specific identifiers from FW versions.
