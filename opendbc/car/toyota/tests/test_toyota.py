@@ -835,24 +835,27 @@ class TestToyotaTacomaTSS3(unittest.TestCase):
     ):
       with self.subTest(vin=vin):
         self.assertEqual(match_fw_to_car_fuzzy(live_fw, vin, FW_VERSIONS), {str(CAR.TOYOTA_TACOMA_TSS3)})
+        # Also match 2027 P6-only cars whose 29-bit logging-only ECUs are filtered before fuzzy match
+        self.assertEqual(match_fw_to_car_fuzzy({}, vin, FW_VERSIONS), {str(CAR.TOYOTA_TACOMA_TSS3)})
 
     for non_match in (
       "3TMCZ5AN0PM000001",  # 2023 N300 hydraulic steering
       "4T1DBADK0TU000001",  # 2026 Camry
+      "3TYLB5JN0R",         # truncated VIN
+      "3TYLB5JN0RT00000I",  # invalid VIN char I
       "",
     ):
       with self.subTest(non_match=non_match):
         self.assertEqual(match_fw_to_car_fuzzy(live_fw, non_match, FW_VERSIONS), set())
-
-    # Require at least one live ECU response
-    self.assertEqual(match_fw_to_car_fuzzy({}, "3TYLB5JN0RT000001", FW_VERSIONS), set())
 
   def test_gas_and_hybrid_variants(self):
     gas_fp = {
       TSS3_CHASSIS_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_CHASSIS_BUS and addr not in (0x127, 0x0FE)} | {0x3BF: 8},
       TSS3_SOURCE_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_SOURCE_BUS},
     }
-    gas_cp = CarInterface.get_params(CAR.TOYOTA_TACOMA_TSS3, gas_fp, [], alpha_long=True, is_release=False, docs=False)
+    # A brake booster FW response without 0x127 must not mark a gas Tacoma as hybrid
+    booster_fw = [structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.electricBrakeBooster, address=0x730)]
+    gas_cp = CarInterface.get_params(CAR.TOYOTA_TACOMA_TSS3, gas_fp, booster_fw, alpha_long=True, is_release=False, docs=False)
     self.assertFalse(gas_cp.flags & ToyotaFlags.HYBRID)
     self.assertFalse(gas_cp.alphaLongitudinalAvailable)
     self.assertFalse(gas_cp.openpilotLongitudinalControl)
@@ -869,8 +872,16 @@ class TestToyotaTacomaTSS3(unittest.TestCase):
     self.assertTrue(state.canValid)
     self.assertEqual(state.gearShifter, structs.CarState.GearShifter.drive)
 
-    # Unknown gear on non-hybrid Tacoma keeps CAN valid for capture while blocking engagement via unknown gear
+    # Dropping 0x3BF mid-drive must time out Drive to unknown instead of latching stale Drive
     gas_no_gear_msgs = {addr: data for addr, data in gas_msgs.items() if addr != 0x3BF}
+    for _ in range(105):
+      packets = [CanData(addr, data, tss3_bus(addr)) for addr, data in gas_no_gear_msgs.items()]
+      state = gas_ci.update([(t, packets)])
+      t += 10 * MS
+    self.assertTrue(state.canValid)
+    self.assertEqual(state.gearShifter, structs.CarState.GearShifter.unknown)
+
+    # Unknown gear on non-hybrid Tacoma keeps CAN valid for capture while blocking engagement via unknown gear
     gas_no_gear_ci = CarInterface(gas_cp)
     t = 0
     for _ in range(20):

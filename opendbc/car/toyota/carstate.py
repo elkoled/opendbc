@@ -64,6 +64,8 @@ class CarState(CarStateBase):
     self.tss3_control_request_rejected = False
     self.tss3_request_loss_frames = 0
     self.tss3_acc_faulted = False
+    self.tss3_gear_stale_frames = 0
+    self.tss3_last_gear: int | None = None
 
   def _update_angle_offset(self, ret, cp, angle):
     # Offset seems to be invalid for large steering angles and high angle rates
@@ -113,7 +115,19 @@ class CarState(CarStateBase):
       self._update_angle_offset(ret, cp, cp.vl["EPS_STATUS"]["STEER_ANGLE"])
     ret.vehicleSensorsInvalid |= not steer_angle_valid
     ret.carNotReady = cp.vl["READY_STATUS"]["READY_STATUS"] == 0
-    ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(int(cp.vl[self.gear_message]["GEAR"]), None))
+    if self.CP.carFingerprint == CAR.TOYOTA_TACOMA_TSS3 and self.gear_message == "GEAR_PACKET":
+      gear_vals = cp.vl_all["GEAR_PACKET"]["GEAR"]
+      if gear_vals:
+        self.tss3_last_gear = int(gear_vals[-1])
+        self.tss3_gear_stale_frames = 0
+      else:
+        self.tss3_gear_stale_frames += 1
+        if self.tss3_gear_stale_frames * DT_CTRL > 1.0:
+          self.tss3_last_gear = None
+      gear_raw = self.tss3_last_gear
+    else:
+      gear_raw = int(cp.vl[self.gear_message]["GEAR"])
+    ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(gear_raw, None))
 
     ret.leftBlinker = cp.vl["BLINKERS_STATE"]["TURN_SIGNALS"] == 1
     ret.rightBlinker = cp.vl["BLINKERS_STATE"]["TURN_SIGNALS"] == 2

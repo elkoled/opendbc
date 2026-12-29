@@ -63,8 +63,11 @@ class CarInterface(CarInterfaceBase):
     # In TSS2 cars, the camera does long control
     found_ecus = [fw.ecu for fw in car_fw]
 
-    if Ecu.hybrid in found_ecus or (candidate == CAR.TOYOTA_TACOMA_TSS3 and
-                                    (Ecu.electricBrakeBooster in found_ecus or 0x127 in fingerprint.get(TSS3_CHASSIS_BUS, {}))):
+    if candidate == CAR.TOYOTA_TACOMA_TSS3:
+      pt_fp = fingerprint.get(TSS3_CHASSIS_BUS, {})
+      if 0x127 in pt_fp or (Ecu.hybrid in found_ecus and 0x3BF not in pt_fp):
+        ret.flags |= ToyotaFlags.HYBRID.value
+    elif Ecu.hybrid in found_ecus:
       ret.flags |= ToyotaFlags.HYBRID.value
 
     if candidate == CAR.TOYOTA_PRIUS:

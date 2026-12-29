@@ -7,6 +7,7 @@ from opendbc.car import Bus, CarSpecs, PlatformConfig, Platforms
 from opendbc.car.lateral import AngleSteeringLimits, AngleSteeringLimitsVM
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.structs import CarParams
+from opendbc.car.vin import is_valid_vin
 from opendbc.car.docs_definitions import CarFootnote, CarDocs, Column, CarParts, CarHarness, SupportType
 from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries
 
@@ -524,13 +525,13 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
       candidates.add(candidate)
 
   # Match 2024-2027 4th-gen Tacoma (N400, WMI 3TM/3TY, series N, MY R/S/T/V) before FW versions are collected
-  if not candidates and live_fw_versions and TACOMA_TSS3_VIN_RE.match(vin):
+  if not candidates and is_valid_vin(vin) and TACOMA_TSS3_VIN_RE.match(vin):
     candidates.add(CAR.TOYOTA_TACOMA_TSS3)
 
   return {str(c) for c in (candidates - FUZZY_EXCLUDED_PLATFORMS)}
 
 
-TACOMA_TSS3_VIN_RE = re.compile(r"^3T[MY][A-Z0-9]{4}N[A-Z0-9][RSTV]")
+TACOMA_TSS3_VIN_RE = re.compile(r"^3T[MY][A-HJ-NPR-Z0-9]{4}N[0-9X][RSTV][A-HJ-NPR-Z0-9]{7}$")
 
 
 # Regex patterns for parsing more general platform-specific identifiers from FW versions.
@@ -646,6 +647,7 @@ FW_QUERY_CONFIG = FwQueryConfig(
     (Ecu.gateway, 0x750, 0x5f),
     (Ecu.epb, 0x750, 0x2c),
     (Ecu.eps, 0x18da13f1, None),
+    (Ecu.engine, 0x18da10f1, None),
     (Ecu.fwdCamera, 0x18da75f1, None),
     (Ecu.fwdRadar, 0x18da70f1, None),
     (Ecu.electricBrakeBooster, 0x18da0cf1, None),
