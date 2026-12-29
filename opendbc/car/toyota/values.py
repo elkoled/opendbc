@@ -346,6 +346,14 @@ class CAR(Platforms):
     [ToyotaSecOcCarDocs("Toyota Sienna 2021-26", min_enable_speed=MIN_ACC_SPEED)],
     CarSpecs(wheelbase=3.06, steerRatio=17.8, tireStiffnessFactor=0.444),
   )
+  TOYOTA_TACOMA_TSS3 = ToyotaTSS3PlatformConfig(
+    [
+      ToyotaTSS3CarDocs("Toyota Tacoma 2024-27"),
+      ToyotaTSS3CarDocs("Toyota Tacoma Hybrid 2024-27"),
+    ],
+    # N400 TNGA-F: conservative 3,350 mm short wheelbase (long bed is 3,685 mm)
+    CarSpecs(wheelbase=3.350, steerRatio=16.5, tireStiffnessFactor=0.7933),
+  )
 
   # Lexus
   LEXUS_CTH = PlatformConfig(
@@ -515,7 +523,14 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
     if valid_expected_ecus.issubset(valid_found_ecus):
       candidates.add(candidate)
 
+  # Match 2024-2027 4th-gen Tacoma (N400, WMI 3TM/3TY, series N, MY R/S/T/V) before FW versions are collected
+  if not candidates and live_fw_versions and TACOMA_TSS3_VIN_RE.match(vin):
+    candidates.add(CAR.TOYOTA_TACOMA_TSS3)
+
   return {str(c) for c in (candidates - FUZZY_EXCLUDED_PLATFORMS)}
+
+
+TACOMA_TSS3_VIN_RE = re.compile(r"^3T[MY][A-Z0-9]{4}N[A-Z0-9][RSTV]")
 
 
 # Regex patterns for parsing more general platform-specific identifiers from FW versions.
@@ -577,7 +592,8 @@ FW_QUERY_CONFIG = FwQueryConfig(
       [StdQueries.TESTER_PRESENT_REQUEST, StdQueries.DEFAULT_DIAGNOSTIC_REQUEST, StdQueries.EXTENDED_DIAGNOSTIC_REQUEST, StdQueries.UDS_VERSION_REQUEST],
       [StdQueries.TESTER_PRESENT_RESPONSE, StdQueries.DEFAULT_DIAGNOSTIC_RESPONSE, StdQueries.EXTENDED_DIAGNOSTIC_RESPONSE, StdQueries.UDS_VERSION_RESPONSE],
       whitelist_ecus=[Ecu.engine, Ecu.fwdRadar, Ecu.fwdCamera, Ecu.abs, Ecu.eps,
-                      Ecu.hybrid, Ecu.srs, Ecu.transmission, Ecu.hvac],
+                      Ecu.hybrid, Ecu.srs, Ecu.transmission, Ecu.hvac,
+                      Ecu.electricBrakeBooster, Ecu.combinationMeter, Ecu.gateway, Ecu.epb],
       bus=0,
     ),
     # Additional EPS/ABS queries for the observed stock Toyota-B bus-1 route.
@@ -624,6 +640,16 @@ FW_QUERY_CONFIG = FwQueryConfig(
     # A few platforms have a tester present response on this address, add to log
     (Ecu.transmission, 0x7e1, None),
     (Ecu.hvac, 0x7c4, None),
+    # Extra 11-bit and 29-bit P6 ECUs logged for TSS3 and MY27 data collection
+    (Ecu.electricBrakeBooster, 0x730, None),
+    (Ecu.combinationMeter, 0x7c0, None),
+    (Ecu.gateway, 0x750, 0x5f),
+    (Ecu.epb, 0x750, 0x2c),
+    (Ecu.eps, 0x18da13f1, None),
+    (Ecu.fwdCamera, 0x18da75f1, None),
+    (Ecu.fwdRadar, 0x18da70f1, None),
+    (Ecu.electricBrakeBooster, 0x18da0cf1, None),
+    (Ecu.combinationMeter, 0x18da17f1, None),
   ],
   match_fw_to_car_fuzzy=match_fw_to_car_fuzzy,
 )

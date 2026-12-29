@@ -307,8 +307,9 @@ class TestToyotaTSS3CarInterface(unittest.TestCase):
   def test_params(self):
     for alpha_long in (True, False):
       CP = self.params(alpha_long)
-      self.assertEqual((CP.openpilotLongitudinalControl, CP.autoResumeSng), (alpha_long, alpha_long))
-      self.assertEqual(bool(CP.safetyConfigs[0].safetyParam & ToyotaSafetyFlags.STOCK_LONGITUDINAL), not alpha_long)
+      expected_long = alpha_long and CP.alphaLongitudinalAvailable
+      self.assertEqual((CP.openpilotLongitudinalControl, CP.autoResumeSng), (expected_long, expected_long))
+      self.assertEqual(bool(CP.safetyConfigs[0].safetyParam & ToyotaSafetyFlags.STOCK_LONGITUDINAL), not expected_long)
       self.assertTrue(CP.safetyConfigs[0].safetyParam & ToyotaSafetyFlags.TSS3)
       self.assertTrue(CP.flags & ToyotaFlags.HAS_BSM)
     self.assertTrue(self.params(alpha_long=False, is_release=True).dashcamOnly)
@@ -338,7 +339,7 @@ class TestToyotaTSS3CarInterface(unittest.TestCase):
           request = TSS3_MSGS[0x08A][:4] + bytes_4_7 + TSS3_MSGS[0x08A][8:]
           state = self.update(ci, speed_ms=speed, x08A=request)
           self.assertTrue(state.canValid)
-          self.assertEqual(state.cruiseState.standstill, hold and not alpha_long)
+          self.assertEqual(state.cruiseState.standstill, hold and not ci.CP.openpilotLongitudinalControl)
 
   def test_request_loss_fault(self):
     loss = bytes.fromhex("0000001800810b2d000000140000000001210081ff000c63ff000000b0fb684e")
@@ -499,10 +500,11 @@ class TestToyotaTSS3CarInterface(unittest.TestCase):
 
   def test_acceleration(self):
     self.update(speed_ms=5.0)
-    for requested, expected in ((1.2, 1.2), (3.0, 2.0), (-4.0, -3.5)):
-      output, _ = self.apply(tss3_control(active=False, accel=requested, long_active=True))
-      self.assertAlmostEqual(output.accel, expected)
-    self.assertEqual(self.apply(tss3_control(active=False, accel=1.0))[0].accel, 0.0)
+    if self.ci.CP.openpilotLongitudinalControl:
+      for requested, expected in ((1.2, 1.2), (3.0, 2.0), (-4.0, -3.5)):
+        output, _ = self.apply(tss3_control(active=False, accel=requested, long_active=True))
+        self.assertAlmostEqual(output.accel, expected)
+      self.assertEqual(self.apply(tss3_control(active=False, accel=1.0))[0].accel, 0.0)
 
     stock_long = self.interface(alpha_long=False)
     self.update(stock_long, speed_ms=5.0)
@@ -819,3 +821,71 @@ class TestToyotaTSS3RadarInterface(unittest.TestCase):
           self.t += 100 * MS
           self.assertFalse(rr.errors.canError)
           self.assertEqual([(p.trackId, p.dRel) for p in rr.points], [(first + 1, 44)])
+
+
+class TestToyotaTacomaTSS3(unittest.TestCase):
+  def test_vin_fuzzy_match(self):
+    from opendbc.car.toyota.values import match_fw_to_car_fuzzy
+    live_fw = {(0x7a1, None): {b'\x028965F0401000\x00\x00\x00\x00'}}
+    for vin in (
+      "3TYLB5JN0RT000001",  # 2024 gas 8AT Guanajuato
+      "3TMLB5JN0SM000002",  # 2025 gas 8AT Baja
+      "3TYLC5LN0TT000003",  # 2026 hybrid Guanajuato
+      "3TYKE5JN0VT000004",  # 2027 6MT Guanajuato
+    ):
+      with self.subTest(vin=vin):
+        self.assertEqual(match_fw_to_car_fuzzy(live_fw, vin, FW_VERSIONS), {str(CAR.TOYOTA_TACOMA_TSS3)})
+
+    for non_match in (
+      "3TMCZ5AN0PM000001",  # 2023 N300 hydraulic steering
+      "4T1DBADK0TU000001",  # 2026 Camry
+      "",
+    ):
+      with self.subTest(non_match=non_match):
+        self.assertEqual(match_fw_to_car_fuzzy(live_fw, non_match, FW_VERSIONS), set())
+
+    # Require at least one live ECU response
+    self.assertEqual(match_fw_to_car_fuzzy({}, "3TYLB5JN0RT000001", FW_VERSIONS), set())
+
+  def test_gas_and_hybrid_variants(self):
+    gas_fp = {
+      TSS3_CHASSIS_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_CHASSIS_BUS and addr not in (0x127, 0x0FE)} | {0x3BF: 8},
+      TSS3_SOURCE_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_SOURCE_BUS},
+    }
+    gas_cp = CarInterface.get_params(CAR.TOYOTA_TACOMA_TSS3, gas_fp, [], alpha_long=True, is_release=False, docs=False)
+    self.assertFalse(gas_cp.flags & ToyotaFlags.HYBRID)
+    self.assertFalse(gas_cp.alphaLongitudinalAvailable)
+    self.assertFalse(gas_cp.openpilotLongitudinalControl)
+    self.assertTrue(gas_cp.safetyConfigs[0].safetyParam & ToyotaSafetyFlags.STOCK_LONGITUDINAL)
+
+    gas_ci = CarInterface(gas_cp)
+    gas_msgs = {addr: data for addr, data in TSS3_MSGS.items() if addr not in (0x127, 0x0FE)}
+    gas_msgs[0x3BF] = bytes([16, 0, 0, 0, 0, 0, 0, 0])  # D on ICE GEAR_PACKET
+    t = 0
+    for _ in range(20):
+      packets = [CanData(addr, data, tss3_bus(addr)) for addr, data in gas_msgs.items()]
+      state = gas_ci.update([(t, packets)])
+      t += 10 * MS
+    self.assertTrue(state.canValid)
+    self.assertEqual(state.gearShifter, structs.CarState.GearShifter.drive)
+
+    # Unknown gear on non-hybrid Tacoma keeps CAN valid for capture while blocking engagement via unknown gear
+    gas_no_gear_msgs = {addr: data for addr, data in gas_msgs.items() if addr != 0x3BF}
+    gas_no_gear_ci = CarInterface(gas_cp)
+    t = 0
+    for _ in range(20):
+      packets = [CanData(addr, data, tss3_bus(addr)) for addr, data in gas_no_gear_msgs.items()]
+      state = gas_no_gear_ci.update([(t, packets)])
+      t += 10 * MS
+    self.assertTrue(state.canValid)
+    self.assertEqual(state.gearShifter, structs.CarState.GearShifter.unknown)
+
+    # Hybrid detected via 0x127
+    hv_fp = {
+      TSS3_CHASSIS_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_CHASSIS_BUS},
+      TSS3_SOURCE_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_SOURCE_BUS},
+    }
+    hv_cp = CarInterface.get_params(CAR.TOYOTA_TACOMA_TSS3, hv_fp, [], alpha_long=True, is_release=False, docs=False)
+    self.assertTrue(hv_cp.flags & ToyotaFlags.HYBRID)
+    self.assertFalse(hv_cp.openpilotLongitudinalControl)
+    self.assertTrue(hv_cp.flags & ToyotaFlags.HAS_BSM)

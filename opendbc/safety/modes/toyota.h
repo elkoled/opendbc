@@ -60,12 +60,15 @@
   {.msg = {{0x1D2, 0, 8, 33U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},                           \
   {.msg = {{0x224, 0, 8, 40U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
-#define TOYOTA_TSS3_RX_CHECKS                                                                                                                         \
+#define TOYOTA_TSS3_STOCK_LONG_RX_CHECKS                                                                                                              \
   {.msg = {{0x030, 0, 32, 100U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},                              \
   {.msg = {{0x0AA, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},                               \
   {.msg = {{0x116, 0, 8, 40U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},   \
   {.msg = {{0x101, 0, 8, 50U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},                            \
   {.msg = {{0x08A, 2, 32, 40U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+
+#define TOYOTA_TSS3_RX_CHECKS                                                                                                                         \
+  TOYOTA_TSS3_STOCK_LONG_RX_CHECKS                                                                                                                    \
   {.msg = {{0x0FE, 0, 32, 30U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 #define TOYOTA_SECOC_RX_CHECKS                                                                                                             \
@@ -721,11 +724,19 @@ static safety_config toyota_init(uint16_t param) {
   }
 
   if (safety_setup.toyota_tss3) {
-    static const RxCheck toyota_tss3_rx_checks[] = {
-      TOYOTA_TSS3_RX_CHECKS
-    };
+    if (safety_setup.toyota_stock_longitudinal) {
+      static const RxCheck toyota_tss3_stock_long_rx_checks[] = {
+        TOYOTA_TSS3_STOCK_LONG_RX_CHECKS
+      };
 
-    SET_RX_CHECKS(toyota_tss3_rx_checks, ret);
+      SET_RX_CHECKS(toyota_tss3_stock_long_rx_checks, ret);
+    } else {
+      static const RxCheck toyota_tss3_rx_checks[] = {
+        TOYOTA_TSS3_RX_CHECKS
+      };
+
+      SET_RX_CHECKS(toyota_tss3_rx_checks, ret);
+    }
   } else if (safety_setup.toyota_secoc) {
     static const RxCheck toyota_secoc_rx_checks[] = {
       TOYOTA_SECOC_RX_CHECKS

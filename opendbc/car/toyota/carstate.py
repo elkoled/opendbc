@@ -31,10 +31,11 @@ class CarState(CarStateBase):
     self.cluster_speed_hyst_gap = CV.KPH_TO_MS / 2.
     self.cluster_min_speed = CV.KPH_TO_MS / 2.
 
-    if CP.flags & (ToyotaFlags.SECOC | ToyotaFlags.TSS3):
-      self.shifter_values = can_define.dv["GEAR_PACKET_HYBRID"]["GEAR"]
+    if CP.flags & ToyotaFlags.SECOC or (CP.flags & ToyotaFlags.TSS3 and CP.flags & ToyotaFlags.HYBRID):
+      self.gear_message = "GEAR_PACKET_HYBRID"
     else:
-      self.shifter_values = can_define.dv["GEAR_PACKET"]["GEAR"]
+      self.gear_message = "GEAR_PACKET"
+    self.shifter_values = can_define.dv[self.gear_message]["GEAR"]
 
     # On cars with cp.vl["STEER_TORQUE_SENSOR"]["STEER_ANGLE"]
     # the signal is zeroed to where the steering angle is at start.
@@ -112,7 +113,7 @@ class CarState(CarStateBase):
       self._update_angle_offset(ret, cp, cp.vl["EPS_STATUS"]["STEER_ANGLE"])
     ret.vehicleSensorsInvalid |= not steer_angle_valid
     ret.carNotReady = cp.vl["READY_STATUS"]["READY_STATUS"] == 0
-    ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(int(cp.vl["GEAR_PACKET_HYBRID"]["GEAR"]), None))
+    ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(int(cp.vl[self.gear_message]["GEAR"]), None))
 
     ret.leftBlinker = cp.vl["BLINKERS_STATE"]["TURN_SIGNALS"] == 1
     ret.rightBlinker = cp.vl["BLINKERS_STATE"]["TURN_SIGNALS"] == 2
@@ -347,8 +348,8 @@ class CarState(CarStateBase):
       ("WHEEL_SPEEDS", 100),
       ("BRAKE_MODULE", 50),
       ("GAS_PEDAL", 40),
-      ("GEAR_PACKET_HYBRID", 50),
-      ("CRUISE_BUTTONS", 30),
+      ("GEAR_PACKET_HYBRID", 50) if CP.flags & ToyotaFlags.HYBRID else ("GEAR_PACKET", float('nan') if CP.carFingerprint == CAR.TOYOTA_TACOMA_TSS3 else 1),
+      ("CRUISE_BUTTONS", 30 if not CP.pcmCruise else float('nan')),
       ("CONTROL_RESULT", 33),
       ("READY_STATUS", 1),
       ("ESP_CONTROL", 3),

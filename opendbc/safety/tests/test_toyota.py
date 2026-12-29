@@ -917,6 +917,18 @@ class TestToyotaTss3SafetyStockLongitudinal(ToyotaTss3SafetyBase):
       self.assertTrue(self._request(request))
       self.assertTrue(self._publish(request))
 
+  def test_rx_valid_without_cruise_buttons(self):
+    # ICE TSS3 models without 0x0FE still satisfy stock-longitudinal RX checks
+    self.assertEqual(self.safety.get_rx_checks_len(), 5)
+    packer = common.CANPackerSafety(TSS3_DBC)
+    self.assertTrue(self._rx(packer.make_can_msg_safety("EPS_STATUS", 0, {"STEER_ANGLE_STATUS": 1})))
+    self.assertTrue(self._rx(packer.make_can_msg_safety("WHEEL_SPEEDS", 0, {})))
+    self.assertTrue(self._rx(packer.make_can_msg_safety("GAS_PEDAL", 0, {})))
+    self.assertTrue(self._rx(packer.make_can_msg_safety("BRAKE_MODULE", 0, {})))
+    self._rx_stock(self.STOCK_08A)
+    self.safety.safety_tick()
+    self.assertTrue(self.safety.safety_config_valid())
+
 
 if __name__ == "__main__":
   unittest.main()
