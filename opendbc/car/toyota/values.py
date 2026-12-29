@@ -106,6 +106,9 @@ class Footnote(Enum):
   CAMRY = CarFootnote(
     "openpilot operates above 28mph for Camry 4CYL L, 4CYL LE and 4CYL SE which don't have Full-Speed Range Dynamic Radar Cruise Control.",
     Column.FSR_LONGITUDINAL)
+  TACOMA_HARNESS = CarFootnote(
+    "Tacoma W1 requires a Toyota B harness with pins 9/10 and 11/12 swapped and P3-P5 termination verified for downstream Q30.",
+    Column.HARDWARE)
 
 
 @dataclass
@@ -349,8 +352,8 @@ class CAR(Platforms):
   )
   TOYOTA_TACOMA_TSS3 = ToyotaTSS3PlatformConfig(
     [
-      ToyotaTSS3CarDocs("Toyota Tacoma 2024-27"),
-      ToyotaTSS3CarDocs("Toyota Tacoma Hybrid 2024-27"),
+      ToyotaTSS3CarDocs("Toyota Tacoma 2024-27", footnotes=[Footnote.TACOMA_HARNESS]),
+      ToyotaTSS3CarDocs("Toyota Tacoma Hybrid 2024-27", footnotes=[Footnote.TACOMA_HARNESS]),
     ],
     # N400 TNGA-F: conservative 3,350 mm short wheelbase (long bed is 3,685 mm)
     CarSpecs(wheelbase=3.350, steerRatio=16.5, tireStiffnessFactor=0.7933),
