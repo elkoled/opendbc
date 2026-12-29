@@ -900,10 +900,15 @@ class TestToyotaTacomaTSS3(unittest.TestCase):
     self.assertTrue(state.canValid)
     self.assertEqual(state.gearShifter, structs.CarState.GearShifter.unknown)
 
-    # Hybrid detected via 0x127, and bus-1 radar tracks enable radar interface when present
+    # Partial bus-1 radar fingerprint must keep radarUnavailable=True
+    gas_partial_radar_fp = gas_fp | {1: {0x180: 64}}
+    gas_partial_cp = CarInterface.get_params(CAR.TOYOTA_TACOMA_TSS3, gas_partial_radar_fp, booster_fw, alpha_long=True, is_release=False, docs=False)
+    self.assertTrue(gas_partial_cp.radarUnavailable)
+
+    # Hybrid detected via 0x127, and full 6-message 64-byte bus-1 radar tracks enable radar interface
     hv_fp = {
       TSS3_CHASSIS_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_CHASSIS_BUS},
-      1: {0x180: 64, 0x185: 64},
+      1: {addr: 64 for addr in range(0x180, 0x186)},
       TSS3_SOURCE_BUS: {addr: len(data) for addr, data in TSS3_MSGS.items() if tss3_bus(addr) == TSS3_SOURCE_BUS},
     }
     hv_cp = CarInterface.get_params(CAR.TOYOTA_TACOMA_TSS3, hv_fp, [], alpha_long=True, is_release=False, docs=False)
